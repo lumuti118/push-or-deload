@@ -1,0 +1,44 @@
+name: Extract zip
+on: push
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract
+        run: |
+          python3 - <<'PY'
+          import zipfile, os, shutil, pathlib
+          z='push-or-deload-deploy.zip'
+          if os.path.exists(z):
+              out=pathlib.Path('_extracted'); out.mkdir(exist_ok=True)
+              zipfile.ZipFile(z).extractall(out)
+              shutil.rmtree(out/'__MACOSX', ignore_errors=True)
+              for p in list(out.iterdir()):
+                  dest=pathlib.Path(p.name)
+                  if p.is_dir(): shutil.copytree(p, dest, dirs_exist_ok=True)
+                  else: shutil.copy2(p, dest)
+              shutil.rmtree(out)
+              os.remove(z)
+              if not os.path.exists('index.html'):
+                  cands=[c for c in sorted(pathlib.Path('.').rglob('index.html'), key=lambda p: len(p.parts)) if '.git' not in c.parts]
+                  if cands:
+                      src=cands[0].parent
+                      for p in list(src.iterdir()):
+                          dest=pathlib.Path(p.name)
+                          if p.is_dir(): shutil.copytree(p, dest, dirs_exist_ok=True)
+                          else: shutil.copy2(p, dest)
+                      shutil.rmtree(src)
+              wf=pathlib.Path('.github/workflows/unzip.yml')
+              if wf.exists(): wf.unlink()
+              for d in [pathlib.Path('.github/workflows'), pathlib.Path('.github')]:
+                  try: d.rmdir()
+                  except OSError: pass
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Extract push-or-deload-deploy.zip"
+          git push
